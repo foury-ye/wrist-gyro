@@ -1,0 +1,925 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+<title>手腕陀螺 · 掌上陀螺游戏</title>
+<meta name="description" content="转动手腕，让陀螺咆哮。一款通过手机运动传感器驱动的掌上陀螺游戏。">
+<meta name="theme-color" content="#0a0d1e">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="手腕陀螺">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" type="image/png" href="icons/icon-192.png">
+<style>
+:root{
+  --bg:#0a0d1e; --bg2:#10163a; --surface:rgba(22,28,62,.72); --surface-line:rgba(120,140,220,.22);
+  --gold:#f5b83d; --gold-hi:#ffd76a; --gold-deep:#b8791f;
+  --cyan:#29e0ff; --magenta:#ff3d8e; --green:#4dff9e; --amber:#ffb020; --red:#ff4d5e; --violet:#c86bff;
+  --ink:#f3ead8; --muted:#8a93c4; --scrim:rgba(6,8,20,.82);
+  --sat:env(safe-area-inset-top,0px); --sab:env(safe-area-inset-bottom,0px);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden;overscroll-behavior:none}
+body{
+  position:fixed;inset:0;background:var(--bg);color:var(--ink);
+  font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;
+}
+::-webkit-scrollbar{width:8px;height:8px}
+::-webkit-scrollbar-track{background:rgba(20,26,58,.6);border-radius:8px}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,var(--gold),var(--gold-deep));border-radius:8px}
+::-webkit-scrollbar-thumb:hover{background:var(--gold-hi)}
+canvas#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+.grain{position:absolute;inset:0;pointer-events:none;opacity:.055;mix-blend-mode:overlay;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)'/%3E%3C/svg%3E");}
+.vignette{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 90% 80% at 50% 46%,transparent 55%,rgba(4,6,16,.55) 100%)}
+
+/* ---------- top bar ---------- */
+.topbar{
+  position:absolute;top:0;left:0;right:0;z-index:20;display:flex;align-items:center;justify-content:space-between;
+  padding:calc(var(--sat) + 10px) 14px 8px;pointer-events:none;
+}
+.brand{display:flex;align-items:center;gap:9px;pointer-events:auto}
+.brand svg{width:26px;height:26px;filter:drop-shadow(0 0 8px rgba(245,184,61,.55))}
+.brand b{font-size:16px;letter-spacing:.14em;font-weight:800;
+  background:linear-gradient(92deg,var(--gold-hi),var(--gold) 55%,var(--magenta));-webkit-background-clip:text;background-clip:text;color:transparent}
+.topbtns{display:flex;gap:8px;pointer-events:auto}
+.iconbtn{
+  width:42px;height:42px;border-radius:13px;border:1px solid var(--surface-line);cursor:pointer;
+  background:var(--surface);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+  display:flex;align-items:center;justify-content:center;color:var(--gold-hi);
+  transition:transform .12s ease,box-shadow .2s ease,border-color .2s;
+}
+.iconbtn:active{transform:scale(.9)}
+.iconbtn:hover{border-color:rgba(245,184,61,.5);box-shadow:0 0 14px rgba(245,184,61,.25)}
+.iconbtn svg{width:20px;height:20px}
+.iconbtn.off{color:var(--muted)}
+
+/* ---------- HUD readout ---------- */
+.hud{position:absolute;top:calc(var(--sat) + 62px);left:0;right:0;z-index:10;display:flex;flex-direction:column;align-items:center;pointer-events:none}
+.readout{display:flex;align-items:baseline;gap:8px}
+#rpm{font-size:clamp(46px,13vw,76px);font-weight:900;line-height:1;font-variant-numeric:tabular-nums;letter-spacing:-.02em;
+  color:var(--ink);text-shadow:0 0 26px rgba(41,224,255,.28);transition:text-shadow .4s}
+.unit{font-size:14px;font-weight:700;color:var(--muted);letter-spacing:.28em}
+.chip{margin-top:8px;padding:5px 16px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:.2em;
+  border:1px solid var(--surface-line);background:var(--surface);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);
+  color:var(--muted);transition:color .3s,border-color .3s,box-shadow .3s}
+.tierbar{margin-top:12px;width:min(320px,72vw);height:7px;border-radius:99px;background:rgba(120,140,220,.16);position:relative;overflow:visible}
+#tierfill{height:100%;width:0%;border-radius:99px;background:linear-gradient(90deg,var(--cyan),var(--green),var(--amber),var(--magenta),var(--red));
+  box-shadow:0 0 12px rgba(41,224,255,.5);transition:width .15s linear}
+.tierbar .mark{position:absolute;top:-3px;width:2px;height:13px;background:rgba(243,234,216,.35);border-radius:2px}
+
+/* ---------- bottom stats ---------- */
+.stats{
+  position:absolute;left:12px;right:12px;bottom:calc(var(--sab) + 12px);z-index:10;
+  background:var(--surface);border:1px solid var(--surface-line);border-radius:20px;
+  backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);
+  padding:12px 16px 12px;display:flex;flex-direction:column;gap:10px;
+  box-shadow:0 12px 40px rgba(0,0,0,.4);
+}
+.statrow{display:flex;justify-content:space-around;gap:6px}
+.stat{display:flex;flex-direction:column;align-items:center;gap:2px;min-width:70px}
+.stat span{font-size:11px;color:var(--muted);letter-spacing:.22em}
+.stat b{font-size:19px;font-weight:800;font-variant-numeric:tabular-nums;color:var(--gold-hi)}
+.stat b.cyan{color:var(--cyan)} .stat b.mag{color:var(--magenta)}
+.sensrow{display:flex;align-items:center;gap:12px;border-top:1px solid rgba(120,140,220,.14);padding-top:10px}
+.sensrow label{font-size:12px;color:var(--muted);letter-spacing:.14em;white-space:nowrap}
+.sensrow output{font-size:12px;color:var(--gold-hi);font-weight:700;width:36px;text-align:right;font-variant-numeric:tabular-nums}
+input[type=range]{flex:1;appearance:none;-webkit-appearance:none;height:26px;background:transparent;touch-action:auto}
+input[type=range]::-webkit-slider-runnable-track{height:6px;border-radius:99px;background:linear-gradient(90deg,rgba(41,224,255,.5),rgba(245,184,61,.7))}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:22px;height:22px;margin-top:-8px;border-radius:50%;
+  background:radial-gradient(circle at 35% 30%,var(--gold-hi),var(--gold) 60%,var(--gold-deep));
+  border:2px solid rgba(255,255,255,.55);box-shadow:0 0 10px rgba(245,184,61,.6);cursor:pointer}
+input[type=range]::-moz-range-track{height:6px;border-radius:99px;background:linear-gradient(90deg,rgba(41,224,255,.5),rgba(245,184,61,.7))}
+input[type=range]::-moz-range-thumb{width:20px;height:20px;border-radius:50%;background:var(--gold);border:2px solid rgba(255,255,255,.55);cursor:pointer}
+#hint{font-size:12px;color:var(--muted);text-align:center;letter-spacing:.06em;line-height:1.5}
+#hint b{color:var(--cyan);font-weight:700}
+
+/* ---------- toast ---------- */
+#toast{
+  position:absolute;top:34%;left:50%;transform:translate(-50%,-50%) scale(.7);z-index:30;opacity:0;pointer-events:none;
+  font-size:clamp(22px,6vw,34px);font-weight:900;letter-spacing:.18em;white-space:nowrap;
+  text-shadow:0 0 24px currentColor;transition:opacity .25s,transform .25s cubic-bezier(.2,1.6,.4,1);
+}
+#toast.show{opacity:1;transform:translate(-50%,-50%) scale(1)}
+
+/* ---------- overlays ---------- */
+.overlay{
+  position:absolute;inset:0;z-index:40;display:flex;align-items:center;justify-content:center;
+  background:var(--scrim);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);
+  opacity:1;transition:opacity .35s;padding:calc(var(--sat) + 16px) 20px calc(var(--sab) + 16px);overflow-y:auto;touch-action:pan-y;
+}
+.overlay.hidden{opacity:0;pointer-events:none}
+.panel{width:min(400px,100%);display:flex;flex-direction:column;align-items:center;gap:16px;text-align:center;margin:auto}
+.panel .hero-top{width:92px;height:92px;filter:drop-shadow(0 0 26px rgba(245,184,61,.5));animation:hover 3.2s ease-in-out infinite}
+@keyframes hover{0%,100%{transform:translateY(0) rotate(-4deg)}50%{transform:translateY(-9px) rotate(4deg)}}
+.panel h1{font-size:clamp(34px,9vw,44px);font-weight:900;letter-spacing:.16em;line-height:1.15;
+  background:linear-gradient(96deg,var(--gold-hi) 10%,var(--gold) 45%,var(--magenta) 90%);-webkit-background-clip:text;background-clip:text;color:transparent}
+.panel .sub{font-size:14px;color:var(--muted);letter-spacing:.1em;line-height:1.7}
+.panel .sub b{color:var(--cyan)}
+.bestrow{display:flex;gap:10px;width:100%}
+.best{flex:1;background:rgba(22,28,62,.6);border:1px solid var(--surface-line);border-radius:14px;padding:10px 6px}
+.best span{display:block;font-size:10px;color:var(--muted);letter-spacing:.18em;margin-bottom:4px}
+.best b{font-size:17px;font-weight:800;color:var(--gold-hi);font-variant-numeric:tabular-nums}
+.howto{display:flex;gap:10px;width:100%}
+.how{flex:1;display:flex;flex-direction:column;align-items:center;gap:7px;background:rgba(22,28,62,.6);
+  border:1px solid var(--surface-line);border-radius:14px;padding:12px 8px;font-size:12px;color:var(--ink);line-height:1.5}
+.how svg{width:30px;height:30px;color:var(--cyan)}
+.how em{font-style:normal;color:var(--muted);font-size:11px}
+.bigbtn{
+  width:100%;padding:17px 20px;border:none;border-radius:18px;cursor:pointer;
+  font-size:19px;font-weight:900;letter-spacing:.3em;color:#241503;font-family:inherit;
+  background:linear-gradient(94deg,var(--gold-hi),var(--gold) 55%,#ff9a3d);
+  box-shadow:0 6px 26px rgba(245,184,61,.4),inset 0 1px 0 rgba(255,255,255,.6);
+  transition:transform .12s ease,box-shadow .2s;
+}
+.bigbtn:active{transform:scale(.96)}
+.bigbtn:hover{box-shadow:0 8px 34px rgba(245,184,61,.6),inset 0 1px 0 rgba(255,255,255,.6)}
+.install-note{font-size:11px;color:var(--muted);line-height:1.7;letter-spacing:.04em}
+.install-note b{color:var(--gold-hi)}
+.resultgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;width:100%}
+.result{background:rgba(22,28,62,.6);border:1px solid var(--surface-line);border-radius:16px;padding:14px 8px}
+.result span{display:block;font-size:11px;color:var(--muted);letter-spacing:.2em;margin-bottom:5px}
+.result b{font-size:24px;font-weight:900;font-variant-numeric:tabular-nums;color:var(--cyan)}
+.result.gold b{color:var(--gold-hi)} .result.mag b{color:var(--magenta)} .result.green b{color:var(--green)}
+#newrecord{display:none;padding:6px 18px;border-radius:999px;font-size:13px;font-weight:800;letter-spacing:.24em;
+  color:#241503;background:linear-gradient(90deg,var(--green),var(--cyan));box-shadow:0 0 18px rgba(77,255,158,.5);
+  animation:pulse 1.1s ease-in-out infinite}
+#newrecord.on{display:block}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.endtitle{font-size:clamp(28px,8vw,38px);font-weight:900;letter-spacing:.14em;color:var(--ink)}
+.endtitle small{display:block;font-size:13px;color:var(--muted);font-weight:600;letter-spacing:.14em;margin-top:8px}
+
+@media (max-height:640px){
+  .hud{top:calc(var(--sat) + 52px)}
+  #rpm{font-size:42px}
+  .tierbar{margin-top:8px}
+  .panel{gap:10px}
+  .panel .hero-top{width:60px;height:60px}
+  .stats{padding:8px 14px}
+}
+@media (min-width:760px){
+  .stats{left:50%;right:auto;transform:translateX(-50%);width:460px}
+}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="vignette"></div>
+<div class="grain"></div>
+
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 24 24" fill="none"><path d="M12 21l-1.6-5h3.2L12 21z" fill="#f5b83d"/><ellipse cx="12" cy="13" rx="8.5" ry="3.4" fill="#f5b83d"/><ellipse cx="12" cy="12.2" rx="8.5" ry="3.2" fill="#ffd76a"/><rect x="11.2" y="4.5" width="1.6" height="5" rx=".8" fill="#f5b83d"/><circle cx="12" cy="4" r="1.7" fill="#ffd76a"/><path d="M3 12.5c2 1.6 16 1.6 18 0" stroke="#29e0ff" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></svg>
+    <b>手腕陀螺</b>
+  </div>
+  <div class="topbtns">
+    <button class="iconbtn" id="soundBtn" aria-label="声音开关">
+      <svg id="soundOnIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M15.5 8.5a5 5 0 010 7"/><path d="M18.5 5.5a9.4 9.4 0 010 13"/></svg>
+      <svg id="soundOffIcon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="display:none"><path d="M11 5L6 9H2v6h4l5 4V5z" fill="currentColor" stroke="none"/><path d="M16 9l6 6M22 9l-6 6"/></svg>
+    </button>
+    <button class="iconbtn" id="restartBtn" aria-label="重新开始">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 109-9"/><path d="M3 4v5h5"/></svg>
+    </button>
+  </div>
+</header>
+
+<main class="hud">
+  <div class="readout"><div id="rpm">0</div><div class="unit">RPM</div></div>
+  <div class="chip" id="tier">等待启动</div>
+  <div class="tierbar" id="tierbar"><div id="tierfill"></div></div>
+</main>
+
+<footer class="stats">
+  <div class="statrow">
+    <div class="stat"><span>圈数</span><b id="revs" class="cyan">0</b></div>
+    <div class="stat"><span>时长</span><b id="time">0:00</b></div>
+    <div class="stat"><span>峰值</span><b id="peak" class="mag">0</b></div>
+    <div class="stat"><span>最佳</span><b id="best">0</b></div>
+  </div>
+  <div class="sensrow">
+    <label for="sens">灵敏度</label>
+    <input type="range" id="sens" min="0.5" max="2" step="0.1" value="1">
+    <output id="sensVal">1.0×</output>
+  </div>
+  <div id="hint">转动手腕为陀螺加速，转得越快陀螺越猛</div>
+</footer>
+
+<div id="toast"></div>
+
+<div class="overlay" id="startOverlay">
+  <div class="panel">
+    <svg class="hero-top" viewBox="0 0 24 24" fill="none"><path d="M12 22l-1.8-6h3.6L12 22z" fill="#b8791f"/><ellipse cx="12" cy="13" rx="9" ry="3.6" fill="#b8791f"/><ellipse cx="12" cy="12" rx="9" ry="3.4" fill="#f5b83d"/><ellipse cx="12" cy="11.6" rx="6.4" ry="2.3" fill="#ffd76a"/><rect x="11.1" y="3.6" width="1.8" height="5.4" rx=".9" fill="#f5b83d"/><circle cx="12" cy="3.2" r="1.9" fill="#ffd76a"/><path d="M2 13c2.4 2 17.6 2 20 0" stroke="#29e0ff" stroke-width="1.2" stroke-linecap="round" opacity=".85"/><path d="M4 16.5c2 1.4 14 1.4 16 0" stroke="#ff3d8e" stroke-width="1" stroke-linecap="round" opacity=".6"/></svg>
+    <h1>手腕陀螺</h1>
+    <p class="sub">转动你的手腕，让陀螺咆哮起来。<br>手腕转得越快，陀螺转得越猛 —— 别让它倒下！</p>
+    <div class="bestrow">
+      <div class="best"><span>最佳转速</span><b id="sBestRpm">0</b></div>
+      <div class="best"><span>最长续航</span><b id="sBestTime">0:00</b></div>
+      <div class="best"><span>最多圈数</span><b id="sBestRevs">0</b></div>
+    </div>
+    <div class="howto">
+      <div class="how">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="3" width="10" height="18" rx="2.5"/><path d="M3.5 8a9 9 0 000 8M20.5 8a9 9 0 010 8"/><path d="M1.8 10.5L3.5 8l2 2M22.2 13.5L20.5 16l-2-2"/></svg>
+        握紧手机<br>快速转动手腕<em>像甩温度计一样</em>
+      </div>
+      <div class="how">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 4a8 8 0 11-8 8"/><path d="M4 8v4h4"/><circle cx="12" cy="12" r="2.4"/></svg>
+        电脑上游玩<br>按住快速画圈拖动<em>鼠标 / 触屏均可</em>
+      </div>
+    </div>
+    <button class="bigbtn" id="startBtn">开始旋转</button>
+    <p class="install-note">首次开始将请求<b>运动传感器</b>权限。<br>iPhone 安装：Safari 打开 → 分享按钮 → <b>添加到主屏幕</b>，即可像 App 一样全屏离线游玩。</p>
+  </div>
+</div>
+
+<div class="overlay hidden" id="endOverlay">
+  <div class="panel">
+    <div id="newrecord">新纪录</div>
+    <h2 class="endtitle">陀螺倒下了<small id="endSub">它坚持了很久，下次让它转得更久！</small></h2>
+    <div class="resultgrid">
+      <div class="result"><span>峰值转速</span><b id="rPeak">0</b></div>
+      <div class="result gold"><span>持续时长</span><b id="rTime">0:00</b></div>
+      <div class="result mag"><span>总圈数</span><b id="rRevs">0</b></div>
+      <div class="result green"><span>最高档位</span><b id="rTier">微光</b></div>
+    </div>
+    <button class="bigbtn" id="againBtn">再来一局</button>
+    <p class="install-note">提示：转速掉到 <b>140 RPM</b> 以下陀螺会失稳，持续转动手腕保持动力。</p>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ============================== 基础 ============================== */
+const canvas = document.getElementById('scene');
+const ctx = canvas.getContext('2d');
+let W = 0, H = 0, DPR = 1;
+function resize(){
+  DPR = Math.min(window.devicePixelRatio || 1, 2);
+  W = window.innerWidth; H = window.innerHeight;
+  canvas.width = Math.round(W * DPR); canvas.height = Math.round(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener('resize', resize);
+resize();
+
+const $ = id => document.getElementById(id);
+const clamp = (v, a, b) => v < a ? a : (v > b ? b : v);
+const lerp = (a, b, t) => a + (b - a) * t;
+const fmtTime = s => { s = Math.floor(s); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const fmtNum = n => Math.round(n).toLocaleString('en-US');
+
+/* ============================== 档位 ============================== */
+const MAX_RPM = 15000;
+const TIERS = [
+  { rpm: 0,     name: '微光', color: '#8a93c4' },
+  { rpm: 300,   name: '起步', color: '#29e0ff' },
+  { rpm: 1200,  name: '疾风', color: '#4dff9e' },
+  { rpm: 3000,  name: '烈焰', color: '#ffb020' },
+  { rpm: 6000,  name: '音速', color: '#ff7a29' },
+  { rpm: 9000,  name: '雷暴', color: '#ff3d8e' },
+  { rpm: 12000, name: '极限', color: '#ff4d5e' },
+];
+const tierIndex = rpm => { let i = 0; for (let k = 0; k < TIERS.length; k++) if (rpm >= TIERS[k].rpm) i = k; return i; };
+const tierBar = $('tierbar');
+TIERS.slice(1).forEach(t => {
+  const m = document.createElement('div'); m.className = 'mark';
+  m.style.left = (t.rpm / MAX_RPM * 100) + '%'; tierBar.appendChild(m);
+});
+
+/* ============================== 存档 ============================== */
+const store = {
+  read(k, d){ try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch(e){ return d; } },
+  write(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+};
+let records = store.read('wristGyro.records', { bestRPM: 0, bestTime: 0, bestRevs: 0 });
+let sensitivity = clamp(store.read('wristGyro.sens', 1), 0.5, 2);
+let muted = store.read('wristGyro.muted', false);
+
+/* ============================== 游戏状态 ============================== */
+const G = {
+  state: 'idle',           // idle | playing | falling | fallen
+  rpm: 620,                // idle 展示用的慢速旋转
+  angle: 0,                // 自旋相位（弧度）
+  tilt: 0.05,              // 倾角（弧度）
+  prec: 0,                 // 进动相位
+  instability: 0,
+  fallT: 0, fallFrom: 0,
+  revs: 0, time: 0, peak: 0, maxTier: 0, tier: 0,
+  input: 0, inputTarget: 0, lastInputAt: 0,
+  hasMotion: false, motionHintShown: false,
+  flash: 0, shake: 0,
+};
+let particles = [];
+let toastTimer = null;
+
+/* ============================== 传感器输入 ============================== */
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) ||
+  (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+let degLocked = false, motionListening = false, permissionAsked = false, permissionGranted = false;
+
+function onMotion(e){
+  const r = e.rotationRate;
+  if (!r) return;
+  const a = r.alpha, b = r.beta, g = r.gamma;
+  if (a === null && b === null && g === null) return;
+  const raw = Math.sqrt((a||0)*(a||0) + (b||0)*(b||0) + (g||0)*(g||0));
+  if (raw > 45) degLocked = true;                 // 明显是 deg/s 量级
+  const factor = degLocked ? 1 : (isIOS ? 180 / Math.PI : 1);
+  G.inputTarget = clamp(raw * factor, 0, 3200);
+  G.lastInputAt = performance.now();
+  if (!G.hasMotion){
+    G.hasMotion = true;
+    setHint('motion');
+  }
+}
+function attachMotion(){
+  if (motionListening) return;
+  motionListening = true;
+  window.addEventListener('devicemotion', onMotion);
+}
+function setHint(mode){
+  const h = $('hint');
+  if (mode === 'motion') h.innerHTML = '传感器已连接 —— <b>转动手腕</b>为陀螺加速！';
+  else if (mode === 'touch') h.innerHTML = '未检测到运动传感器：在陀螺上<b>按住并快速画圈</b>拖动';
+  else h.innerHTML = '转动手腕为陀螺加速，转得越快陀螺越猛';
+}
+
+/* ---------- 桌面 / 触屏拖动兜底 ---------- */
+let dragging = false, dragPrevA = 0, dragPrevT = 0;
+function topCenter(){ const s = topScale(); return { x: W / 2, y: H * 0.585 - s * 0.5 }; }
+canvas.addEventListener('pointerdown', e => {
+  if (G.state !== 'playing') return;
+  dragging = true; canvas.setPointerCapture(e.pointerId);
+  const c = topCenter();
+  dragPrevA = Math.atan2(e.clientY - c.y, e.clientX - c.x);
+  dragPrevT = performance.now();
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const now = performance.now(), c = topCenter();
+  const a = Math.atan2(e.clientY - c.y, e.clientX - c.x);
+  let da = a - dragPrevA;
+  if (da > Math.PI) da -= Math.PI * 2; else if (da < -Math.PI) da += Math.PI * 2;
+  const dt = Math.max((now - dragPrevT) / 1000, 0.008);
+  const velDeg = Math.abs(da) / dt * 180 / Math.PI;
+  G.inputTarget = clamp(velDeg * 1.15, 0, 3200);
+  G.lastInputAt = now;
+  dragPrevA = a; dragPrevT = now;
+});
+const endDrag = () => { dragging = false; };
+canvas.addEventListener('pointerup', endDrag);
+canvas.addEventListener('pointercancel', endDrag);
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('touchmove', e => {
+  if (e.target.closest('.overlay') || e.target.closest('input')) return;
+  e.preventDefault();
+}, { passive: false });
+
+/* ============================== 音效 ============================== */
+let AC = null, master = null, humGain = null, humOsc = null, humOsc2 = null, humFilter = null, noiseGain = null, noiseFilter = null;
+function ensureAudio(){
+  if (AC) { if (AC.state === 'suspended') AC.resume(); return; }
+  try {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    master = AC.createGain(); master.gain.value = muted ? 0 : 0.9; master.connect(AC.destination);
+    humGain = AC.createGain(); humGain.gain.value = 0;
+    humFilter = AC.createBiquadFilter(); humFilter.type = 'lowpass'; humFilter.frequency.value = 400;
+    humOsc = AC.createOscillator(); humOsc.type = 'triangle'; humOsc.frequency.value = 46;
+    humOsc2 = AC.createOscillator(); humOsc2.type = 'sawtooth'; humOsc2.frequency.value = 92;
+    const g2 = AC.createGain(); g2.gain.value = 0.35;
+    humOsc.connect(humFilter); humOsc2.connect(g2); g2.connect(humFilter);
+    humFilter.connect(humGain); humGain.connect(master);
+    humOsc.start(); humOsc2.start();
+    const len = AC.sampleRate * 1.2, buf = AC.createBuffer(1, len, AC.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) d[i] = Math.random() * 2 - 1;
+    const noise = AC.createBufferSource(); noise.buffer = buf; noise.loop = true;
+    noiseFilter = AC.createBiquadFilter(); noiseFilter.type = 'bandpass'; noiseFilter.frequency.value = 600; noiseFilter.Q.value = 0.8;
+    noiseGain = AC.createGain(); noiseGain.gain.value = 0;
+    noise.connect(noiseFilter); noiseFilter.connect(noiseGain); noiseGain.connect(master);
+    noise.start();
+  } catch(e){ AC = null; }
+}
+function audioTick(){
+  if (!AC || AC.state !== 'running') return;
+  const t = AC.currentTime, on = G.state === 'playing' || G.state === 'idle';
+  const frac = clamp(G.rpm / MAX_RPM, 0, 1);
+  const vol = on ? (G.rpm > 40 ? 0.03 + frac * 0.2 : 0) : 0;
+  humGain.gain.setTargetAtTime(G.state === 'idle' ? vol * 0.4 : vol, t, 0.09);
+  humOsc.frequency.setTargetAtTime(42 + G.rpm * 0.016, t, 0.08);
+  humOsc2.frequency.setTargetAtTime((42 + G.rpm * 0.016) * 2.02, t, 0.08);
+  humFilter.frequency.setTargetAtTime(300 + G.rpm * 0.12, t, 0.1);
+  noiseGain.gain.setTargetAtTime(on ? Math.pow(frac, 1.5) * 0.13 : 0, t, 0.12);
+  noiseFilter.frequency.setTargetAtTime(500 + G.rpm * 0.25, t, 0.1);
+}
+function chime(tier){
+  if (!AC || muted) return;
+  const t = AC.currentTime, base = 440 * Math.pow(1.14, tier);
+  [0, 0.1].forEach((off, i) => {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = 'sine'; o.frequency.value = base * (i ? 1.5 : 1);
+    g.gain.setValueAtTime(0.0001, t + off);
+    g.gain.exponentialRampToValueAtTime(0.26, t + off + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + off + 0.55);
+    o.connect(g); g.connect(master); o.start(t + off); o.stop(t + off + 0.6);
+  });
+}
+function thud(){
+  if (!AC || muted) return;
+  const t = AC.currentTime;
+  const o = AC.createOscillator(), g = AC.createGain();
+  o.type = 'sine'; o.frequency.setValueAtTime(190, t); o.frequency.exponentialRampToValueAtTime(48, t + 0.35);
+  g.gain.setValueAtTime(0.5, t); g.gain.exponentialRampToValueAtTime(0.0001, t + 0.45);
+  o.connect(g); g.connect(master); o.start(t); o.stop(t + 0.5);
+}
+function setMuted(m){
+  muted = m; store.write('wristGyro.muted', m);
+  if (master) master.gain.setTargetAtTime(m ? 0 : 0.9, AC.currentTime, 0.05);
+  $('soundOnIcon').style.display = m ? 'none' : '';
+  $('soundOffIcon').style.display = m ? '' : 'none';
+  $('soundBtn').classList.toggle('off', m);
+}
+$('soundBtn').addEventListener('click', () => { ensureAudio(); setMuted(!muted); });
+setMuted(muted);
+
+/* ============================== 回合控制 ============================== */
+function refreshBestUI(){
+  $('best').textContent = fmtNum(records.bestRPM);
+  $('sBestRpm').textContent = fmtNum(records.bestRPM);
+  $('sBestTime').textContent = fmtTime(records.bestTime);
+  $('sBestRevs').textContent = fmtNum(records.bestRevs);
+}
+refreshBestUI();
+
+function beginRound(){
+  G.state = 'playing';
+  G.rpm = 260; G.instability = 0; G.fallT = 0;
+  G.revs = 0; G.time = 0; G.peak = 260; G.maxTier = 0; G.tier = 0;
+  G.input = 0; G.inputTarget = 0;
+  particles = [];
+  $('startOverlay').classList.add('hidden');
+  $('endOverlay').classList.add('hidden');
+  updateTierUI(true);
+  if (!G.hasMotion && !G.motionHintShown){
+    setTimeout(() => {
+      if (!G.hasMotion && G.state === 'playing'){ G.motionHintShown = true; setHint('touch'); }
+    }, 2600);
+  }
+  try { if (navigator.wakeLock) navigator.wakeLock.request('screen').catch(() => {}); } catch(e){}
+}
+$('startBtn').addEventListener('click', async () => {
+  ensureAudio();
+  const DME = window.DeviceMotionEvent;
+  if (DME && typeof DME.requestPermission === 'function' && !permissionAsked){
+    permissionAsked = true;
+    try { permissionGranted = (await DME.requestPermission()) === 'granted'; }
+    catch(e){ permissionGranted = false; }
+    if (!permissionGranted) showToast('传感器未授权 · 可画圈拖动', '#ffb020');
+  }
+  attachMotion();
+  beginRound();
+});
+$('againBtn').addEventListener('click', () => { ensureAudio(); beginRound(); });
+$('restartBtn').addEventListener('click', () => {
+  ensureAudio();
+  if (G.state === 'idle') return;
+  beginRound();
+});
+
+function startFall(){
+  G.state = 'falling'; G.fallT = 0; G.fallFrom = G.tilt;
+  thud();
+}
+function finishRound(){
+  G.state = 'fallen';
+  let isNew = false;
+  if (G.peak > records.bestRPM){ records.bestRPM = Math.round(G.peak); isNew = true; }
+  if (G.time > records.bestTime){ records.bestTime = G.time; isNew = true; }
+  if (G.revs > records.bestRevs){ records.bestRevs = Math.floor(G.revs); isNew = true; }
+  store.write('wristGyro.records', records);
+  refreshBestUI();
+  $('rPeak').textContent = fmtNum(G.peak);
+  $('rTime').textContent = fmtTime(G.time);
+  $('rRevs').textContent = fmtNum(G.revs);
+  $('rTier').textContent = TIERS[G.maxTier].name;
+  $('newrecord').classList.toggle('on', isNew);
+  $('endSub').textContent = isNew ? '刷新了历史纪录，手感火热！'
+    : (G.maxTier >= 4 ? '已经突破音速，离极限只差一步！' : '持续转动手腕，让它转得更久！');
+  $('endOverlay').classList.remove('hidden');
+}
+
+/* ============================== UI 更新 ============================== */
+function showToast(text, color){
+  const t = $('toast');
+  t.textContent = text; t.style.color = color;
+  t.classList.remove('show'); void t.offsetWidth; t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 1500);
+}
+function updateTierUI(force){
+  const idx = tierIndex(G.rpm);
+  if (idx !== G.tier || force){
+    const up = idx > G.tier;
+    G.tier = idx;
+    const t = TIERS[idx];
+    const chip = $('tier');
+    chip.textContent = t.name + (idx > 0 ? ' · ' + idx + ' 档' : '');
+    chip.style.color = t.color;
+    chip.style.borderColor = t.color + '66';
+    chip.style.boxShadow = '0 0 14px ' + t.color + '44';
+    $('rpm').style.textShadow = '0 0 26px ' + t.color + '55';
+    if (up && G.state === 'playing'){
+      if (idx > G.maxTier) G.maxTier = idx;
+      showToast(t.name + '领域！', t.color);
+      chime(idx);
+      G.flash = 1;
+    }
+  }
+  if (G.state === 'playing' && G.tier > G.maxTier) G.maxTier = G.tier;
+}
+let uiClock = 0;
+function updateHUD(dt){
+  uiClock += dt;
+  if (uiClock < 0.08) return;
+  uiClock = 0;
+  $('rpm').textContent = fmtNum(G.rpm);
+  $('tierfill').style.width = clamp(G.rpm / MAX_RPM * 100, 0, 100) + '%';
+  $('revs').textContent = fmtNum(G.revs);
+  $('time').textContent = fmtTime(G.time);
+  $('peak').textContent = fmtNum(G.peak);
+}
+const sensInput = $('sens');
+sensInput.value = sensitivity;
+$('sensVal').textContent = sensitivity.toFixed(1) + '×';
+sensInput.addEventListener('input', () => {
+  sensitivity = parseFloat(sensInput.value);
+  $('sensVal').textContent = sensitivity.toFixed(1) + '×';
+  store.write('wristGyro.sens', sensitivity);
+});
+
+/* ============================== 物理更新 ============================== */
+function update(dt, now){
+  if (now - G.lastInputAt > 160) G.inputTarget = 0;
+  G.input = lerp(G.input, G.inputTarget, clamp(dt * 12, 0, 1));
+
+  if (G.state === 'playing'){
+    G.rpm += G.input * sensitivity * 2.4 * dt;
+    G.rpm -= (G.rpm * 0.085 + 18) * dt;
+    G.rpm = clamp(G.rpm, 0, MAX_RPM);
+    G.revs += G.rpm / 60 * dt;
+    G.time += dt;
+    if (G.rpm > G.peak) G.peak = G.rpm;
+    updateTierUI(false);
+
+    if (G.peak > 500 && G.rpm < 140) G.instability += dt * 1.5;
+    else G.instability = Math.max(0, G.instability - dt * 2.5);
+    if (G.instability > 1.5) startFall();
+  } else if (G.state === 'idle'){
+    G.rpm = lerp(G.rpm, 620, dt * 1.5);
+  } else if (G.state === 'falling'){
+    G.fallT += dt;
+    G.rpm = Math.max(0, G.rpm - dt * 900);
+    if (G.fallT > 1.15) finishRound();
+  } else {
+    G.rpm = 0;
+  }
+
+  // 自旋相位
+  G.angle += G.rpm / 60 * Math.PI * 2 * dt;
+  if (G.angle > Math.PI * 2000) G.angle -= Math.PI * 2000;
+
+  // 倾角 & 进动
+  let tiltTarget;
+  if (G.state === 'falling' || G.state === 'fallen'){
+    const p = G.state === 'fallen' ? 1 : clamp(G.fallT / 0.9, 0, 1);
+    const ease = 1 - Math.pow(1 - p, 3);
+    const bounce = G.state === 'falling' ? Math.sin(p * Math.PI) * 0.12 : 0;
+    tiltTarget = lerp(G.fallFrom, 1.5, ease) + bounce;
+  } else {
+    const wobble = Math.pow(clamp(1 - G.rpm / 2600, 0, 1), 2) * 0.5;
+    tiltTarget = 0.035 + wobble + G.instability * 0.62;
+  }
+  G.tilt = lerp(G.tilt, tiltTarget, clamp(dt * 6, 0, 1));
+  if (G.state === 'falling' || G.state === 'fallen'){
+    // 倒向屏幕侧面，确保“倒下”清晰可读
+    const side = Math.round(G.prec / (Math.PI * 2)) * Math.PI * 2;
+    G.prec = lerp(G.prec, side, clamp(dt * 3, 0, 1));
+  } else {
+    G.prec += (0.8 + 260 / (G.rpm + 60)) * dt;
+  }
+
+  G.flash = Math.max(0, G.flash - dt * 1.6);
+  G.shake = (G.state === 'playing' && G.tier >= 5) ? (G.rpm / MAX_RPM) * 4 : 0;
+
+  // 火花粒子
+  if (G.state === 'playing' && G.rpm > 2200 && particles.length < 220){
+    const n = Math.floor((G.rpm - 2200) / 1800) + (Math.random() < 0.5 ? 1 : 0);
+    const s = topScale(), c = topCenter();
+    for (let i = 0; i < n; i++){
+      const a = Math.random() * Math.PI * 2;
+      const spd = (60 + G.rpm * 0.02) * (0.6 + Math.random() * 0.8);
+      particles.push({
+        x: c.x + Math.cos(a) * s * 0.95, y: c.y + Math.sin(a) * s * 0.3,
+        vx: -Math.sin(a) * spd, vy: Math.cos(a) * spd * 0.3 - 30 - Math.random() * 40,
+        life: 0.5 + Math.random() * 0.6, age: 0,
+        size: 1 + Math.random() * 2.2,
+        color: Math.random() < 0.7 ? TIERS[G.tier].color : '#ffd76a',
+      });
+    }
+  }
+  for (let i = particles.length - 1; i >= 0; i--){
+    const p = particles[i];
+    p.age += dt;
+    if (p.age >= p.life){ particles.splice(i, 1); continue; }
+    p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 160 * dt;
+  }
+  audioTick();
+  updateHUD(dt);
+}
+
+/* ============================== 渲染 ============================== */
+function topScale(){ return Math.min(W, H) * 0.155; }
+const stars = Array.from({ length: 70 }, () => ({
+  x: Math.random(), y: Math.random() * 0.7, r: Math.random() * 1.3 + 0.4, ph: Math.random() * Math.PI * 2,
+}));
+
+function drawBackground(now){
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#0a0d1e'); g.addColorStop(0.55, '#10163a'); g.addColorStop(1, '#170f30');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+
+  const t = now * 0.0001;
+  const blobs = [
+    { x: W * (0.25 + 0.12 * Math.sin(t)), y: H * 0.3, r: Math.max(W, H) * 0.5, c: 'rgba(41,224,255,0.05)' },
+    { x: W * (0.78 + 0.1 * Math.cos(t * 1.3)), y: H * 0.62, r: Math.max(W, H) * 0.45, c: 'rgba(255,61,142,0.045)' },
+  ];
+  for (const b of blobs){
+    const rg = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+    rg.addColorStop(0, b.c); rg.addColorStop(1, 'transparent');
+    ctx.fillStyle = rg; ctx.fillRect(0, 0, W, H);
+  }
+  ctx.fillStyle = '#f3ead8';
+  for (const s of stars){
+    ctx.globalAlpha = 0.12 + 0.14 * (0.5 + 0.5 * Math.sin(now * 0.001 + s.ph));
+    ctx.beginPath(); ctx.arc(s.x * W, s.y * H, s.r, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawFloor(cx, cy, s, tierColor){
+  ctx.save();
+  ctx.strokeStyle = 'rgba(120,140,220,0.12)';
+  ctx.lineWidth = 1;
+  for (let i = 1; i <= 5; i++){
+    ctx.globalAlpha = 1 - i * 0.15;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + s * 0.06, s * (0.9 + i * 0.55), s * (0.28 + i * 0.17), 0, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 能量环
+  const frac = clamp(G.rpm / MAX_RPM, 0, 1);
+  const rx = s * 1.62, ry = s * 0.5;
+  ctx.save();
+  ctx.lineWidth = 5; ctx.lineCap = 'round';
+  ctx.strokeStyle = 'rgba(243,234,216,0.07)';
+  ctx.beginPath(); ctx.ellipse(cx, cy + s * 0.06, rx, ry, 0, 0, Math.PI * 2); ctx.stroke();
+  if (frac > 0.005){
+    ctx.strokeStyle = tierColor;
+    ctx.shadowColor = tierColor; ctx.shadowBlur = 16;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + s * 0.06, rx, ry, 0, -Math.PI / 2, -Math.PI / 2 + frac * Math.PI * 2);
+    ctx.stroke();
+  }
+  ctx.restore();
+
+  // 升档冲击波
+  if (G.flash > 0){
+    ctx.save();
+    const p = 1 - G.flash;
+    ctx.globalAlpha = G.flash * 0.7;
+    ctx.strokeStyle = tierColor; ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.ellipse(cx, cy + s * 0.06, rx * (1 + p * 1.6), ry * (1 + p * 1.6), 0, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function drawTop(cx, cy, s, now, tierColor){
+  const lean = G.tilt * Math.cos(G.prec);
+  const depth = Math.sin(G.prec) * Math.sin(G.tilt);
+  const k = 0.30 + depth * 0.08;                     // 顶面透视压扁
+  const frac = clamp(G.rpm / MAX_RPM, 0, 1);
+
+  // 地面阴影
+  ctx.save();
+  const shx = cx + Math.sin(lean) * s * 0.55;
+  const sg = ctx.createRadialGradient(shx, cy + s * 0.05, 0, shx, cy + s * 0.05, s * 1.1);
+  sg.addColorStop(0, 'rgba(0,0,0,0.5)'); sg.addColorStop(1, 'transparent');
+  ctx.fillStyle = sg;
+  ctx.beginPath(); ctx.ellipse(shx, cy + s * 0.05, s * 1.1, s * 0.32, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+
+  // 高速辉光
+  if (frac > 0.02){
+    ctx.save();
+    const gg = ctx.createRadialGradient(cx, cy - s * 0.5, 0, cx, cy - s * 0.5, s * 2.4);
+    gg.addColorStop(0, tierColor + Math.round(frac * 70).toString(16).padStart(2, '0'));
+    gg.addColorStop(1, 'transparent');
+    ctx.fillStyle = gg;
+    ctx.fillRect(cx - s * 2.4, cy - s * 2.9, s * 4.8, s * 4.8);
+    ctx.restore();
+  }
+
+  // 速度弧线
+  if (G.rpm > 900 && G.state !== 'fallen'){
+    ctx.save();
+    ctx.translate(cx, cy - s * 0.5);
+    ctx.lineCap = 'round';
+    const na = 3;
+    for (let i = 0; i < na; i++){
+      const rr = s * (1.25 + i * 0.28);
+      const a0 = -G.angle * (0.35 + i * 0.1) + i * 2.1;
+      ctx.globalAlpha = clamp(frac * 1.4 - i * 0.15, 0, 0.55);
+      ctx.strokeStyle = i === 1 ? '#ffd76a' : tierColor;
+      ctx.lineWidth = 2.5 - i * 0.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, rr, rr * 0.42, 0, a0, a0 + 1.1 + frac * 1.4);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.translate(cx, cy);
+  ctx.rotate(lean);
+  ctx.scale(s, s);
+
+  const metal = ctx.createLinearGradient(-1, 0, 1, 0);
+  metal.addColorStop(0, '#7a4d12'); metal.addColorStop(0.22, '#c98f2a');
+  metal.addColorStop(0.45, '#ffd76a'); metal.addColorStop(0.62, '#f5b83d');
+  metal.addColorStop(0.85, '#a06a1a'); metal.addColorStop(1, '#5f3c0d');
+
+  // 尖端
+  ctx.beginPath();
+  ctx.moveTo(-0.11, -0.34); ctx.lineTo(0, 0.02); ctx.lineTo(0.11, -0.34); ctx.closePath();
+  const tipG = ctx.createLinearGradient(-0.11, 0, 0.11, 0);
+  tipG.addColorStop(0, '#8a5a16'); tipG.addColorStop(0.5, '#ffd76a'); tipG.addColorStop(1, '#7a4d12');
+  ctx.fillStyle = tipG; ctx.fill();
+
+  // 盘体侧壁
+  ctx.beginPath();
+  ctx.moveTo(-1, -0.62);
+  ctx.lineTo(-1, -0.34);
+  ctx.ellipse(0, -0.34, 1, k, 0, Math.PI, 0, true);
+  ctx.lineTo(1, -0.62);
+  ctx.ellipse(0, -0.62, 1, k, 0, 0, Math.PI, false);
+  ctx.closePath();
+  ctx.fillStyle = metal; ctx.fill();
+  ctx.strokeStyle = 'rgba(60,35,5,0.55)'; ctx.lineWidth = 0.015; ctx.stroke();
+
+  // 侧壁旋转高光条
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-1, -0.62); ctx.lineTo(-1, -0.34);
+  ctx.ellipse(0, -0.34, 1, k, 0, Math.PI, 0, true);
+  ctx.lineTo(1, -0.62);
+  ctx.ellipse(0, -0.62, 1, k, 0, 0, Math.PI, false);
+  ctx.closePath(); ctx.clip();
+  const hlX = Math.cos(G.angle * 0.5) * 0.8;
+  const hl = ctx.createLinearGradient(hlX - 0.25, 0, hlX + 0.25, 0);
+  hl.addColorStop(0, 'rgba(255,255,255,0)');
+  hl.addColorStop(0.5, 'rgba(255,250,230,' + (0.25 + frac * 0.2) + ')');
+  hl.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hl; ctx.fillRect(-1.1, -0.7, 2.2, 0.5);
+  ctx.restore();
+
+  // 顶面
+  ctx.save();
+  ctx.translate(0, -0.62);
+  ctx.beginPath(); ctx.ellipse(0, 0, 1, k, 0, 0, Math.PI * 2);
+  const faceG = ctx.createRadialGradient(-0.25, -k * 0.3, 0.05, 0, 0, 1.05);
+  faceG.addColorStop(0, '#ffe9a8'); faceG.addColorStop(0.45, '#f5b83d');
+  faceG.addColorStop(0.8, '#c98f2a'); faceG.addColorStop(1, '#8a5a16');
+  ctx.fillStyle = faceG; ctx.fill();
+
+  // 旋转花纹（低速可见，高速运动模糊）
+  const patternA = clamp(1 - (G.rpm - 350) / 2600, 0, 1) * 0.9;
+  if (patternA > 0.02){
+    ctx.save();
+    ctx.beginPath(); ctx.ellipse(0, 0, 0.97, k * 0.97, 0, 0, Math.PI * 2); ctx.clip();
+    ctx.scale(1, k); ctx.rotate(G.angle);
+    ctx.globalAlpha = patternA;
+    for (let i = 0; i < 6; i++){
+      if (i % 2 === 0){
+        ctx.beginPath(); ctx.moveTo(0, 0);
+        ctx.arc(0, 0, 0.95, i * Math.PI / 3, (i + 1) * Math.PI / 3);
+        ctx.closePath(); ctx.fillStyle = '#141a3a'; ctx.fill();
+      }
+    }
+    ctx.fillStyle = '#29e0ff';
+    for (let i = 0; i < 6; i++){
+      const a = i * Math.PI / 3 + Math.PI / 6;
+      ctx.beginPath(); ctx.arc(Math.cos(a) * 0.62, Math.sin(a) * 0.62, 0.065, 0, Math.PI * 2); ctx.fill();
+    }
+    ctx.beginPath(); ctx.arc(0, 0, 0.2, 0, Math.PI * 2); ctx.fillStyle = '#ff3d8e'; ctx.fill();
+    ctx.restore();
+  }
+  // 高速模糊环
+  const blurA = clamp((G.rpm - 700) / 3000, 0, 1);
+  if (blurA > 0.02){
+    ctx.save();
+    ctx.globalAlpha = blurA * 0.5;
+    ctx.lineWidth = 0.05;
+    const rings = [[0.8, '#141a3a'], [0.62, '#29e0ff'], [0.42, '#c98f2a'], [0.2, '#ff3d8e']];
+    for (const [rr, cc] of rings){
+      ctx.strokeStyle = cc;
+      ctx.beginPath(); ctx.ellipse(0, 0, rr, k * rr, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // 顶面旋转反光
+  ctx.save();
+  ctx.beginPath(); ctx.ellipse(0, 0, 0.97, k * 0.97, 0, 0, Math.PI * 2); ctx.clip();
+  ctx.scale(1, k); ctx.rotate(-G.angle * 0.5);
+  const sheen = ctx.createLinearGradient(-1, 0, 1, 0);
+  sheen.addColorStop(0.3, 'rgba(255,255,255,0)');
+  sheen.addColorStop(0.5, 'rgba(255,255,255,' + (0.12 + frac * 0.25) + ')');
+  sheen.addColorStop(0.7, 'rgba(255,255,255,0)');
+  ctx.fillStyle = sheen; ctx.fillRect(-1, -1, 2, 2);
+  ctx.restore();
+
+  // 顶面描边
+  ctx.beginPath(); ctx.ellipse(0, 0, 1, k, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = 'rgba(255,235,180,0.5)'; ctx.lineWidth = 0.02; ctx.stroke();
+  ctx.restore();
+
+  // 手柄
+  const stemG = ctx.createLinearGradient(-0.08, 0, 0.08, 0);
+  stemG.addColorStop(0, '#8a5a16'); stemG.addColorStop(0.5, '#ffd76a'); stemG.addColorStop(1, '#7a4d12');
+  ctx.fillStyle = stemG;
+  ctx.beginPath();
+  ctx.moveTo(-0.075, -0.62); ctx.lineTo(-0.06, -0.9); ctx.lineTo(0.06, -0.9); ctx.lineTo(0.075, -0.62);
+  ctx.closePath(); ctx.fill();
+  const knobG = ctx.createRadialGradient(-0.04, -0.95, 0.01, 0, -0.92, 0.16);
+  knobG.addColorStop(0, '#ffe9a8'); knobG.addColorStop(0.6, '#f5b83d'); knobG.addColorStop(1, '#8a5a16');
+  ctx.fillStyle = knobG;
+  ctx.beginPath(); ctx.ellipse(0, -0.92, 0.14, 0.115, 0, 0, Math.PI * 2); ctx.fill();
+
+  ctx.restore();
+}
+
+function drawParticles(){
+  if (!particles.length) return;
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const p of particles){
+    const a = 1 - p.age / p.life;
+    ctx.globalAlpha = a * 0.9;
+    ctx.fillStyle = p.color;
+    ctx.beginPath(); ctx.arc(p.x, p.y, p.size * a + 0.4, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+
+function render(now){
+  ctx.save();
+  if (G.shake > 0) ctx.translate((Math.random() - 0.5) * G.shake, (Math.random() - 0.5) * G.shake);
+  drawBackground(now);
+  const s = topScale(), cx = W / 2, cy = H * 0.585;
+  const tierColor = TIERS[G.tier].color;
+  drawFloor(cx, cy, s, tierColor);
+  drawTop(cx, cy, s, now, tierColor);
+  drawParticles();
+  ctx.restore();
+}
+
+/* ============================== 主循环 ============================== */
+let last = performance.now();
+function frame(now){
+  const dt = Math.min((now - last) / 1000, 0.05);
+  last = now;
+  update(dt, now);
+  render(now);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+document.addEventListener('visibilitychange', () => {
+  if (!AC) return;
+  if (document.hidden) AC.suspend(); else AC.resume();
+});
+
+/* ============================== PWA ============================== */
+if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')){
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('sw.js').catch(() => {});
+  });
+}
+</script>
+</body>
+</html>

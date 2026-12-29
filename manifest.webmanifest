@@ -1,0 +1,17 @@
+{
+  "name": "手腕陀螺 · 掌上陀螺游戏",
+  "short_name": "手腕陀螺",
+  "description": "转动手腕，让陀螺咆哮。通过手机运动传感器驱动的掌上陀螺游戏。",
+  "lang": "zh-CN",
+  "start_url": "./index.html",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0a0d1e",
+  "theme_color": "#0a0d1e",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
