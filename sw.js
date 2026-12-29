@@ -1,4 +1,4 @@
-const CACHE = 'wrist-gyro-v2';
+const CACHE = 'wrist-gyro-v3';
 const SHELL = [
   './',
   './index.html',
@@ -22,6 +22,19 @@ self.addEventListener('activate', e => {
 
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // 导航网络优先：避免 CDN 边缘旧副本被缓存锁死；离线回退缓存
+  if (e.request.mode === 'navigate') {
+    e.respondWith(
+      fetch(e.request).then(res => {
+        if (res.ok) {
+          const copy = res.clone();
+          caches.open(CACHE).then(c => c.put('./index.html', copy));
+        }
+        return res;
+      }).catch(() => caches.match('./index.html'))
+    );
+    return;
+  }
   e.respondWith(
     caches.match(e.request, { ignoreSearch: true }).then(hit => {
       if (hit) return hit;
