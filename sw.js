@@ -1,4 +1,4 @@
-const CACHE = 'wrist-gyro-v1';
+const CACHE = 'wrist-gyro-v2';
 const SHELL = [
   './',
   './index.html',
